@@ -195,14 +195,32 @@ jobs:
           echo "Rewrite each of the git commit messages below in the Conventional Commits format: type(scope): description. The types are build, chore, ci, docs, feat, fix, perf, refactor, revert, style and test. Answer with one suggested message per commit, and nothing else." > prompt.txt
           echo "" >> prompt.txt
           git log --format=%B "$FIRST..$LAST" >> prompt.txt
+
       - name: Ask the AI
         id: ai
         if: ${{ failure() && steps.lint.outcome == 'failure' }}
         continue-on-error: true
-        uses: actions/ai-inference@v1
-        with:
-          model: openai/gpt-4.1-mini
-          prompt-file: prompt.txt
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          jq -n --rawfile prompt prompt.txt \
+            '{contents: [{parts: [{text: $prompt}]}]}' > request.json
+
+          curl --fail-with-body --silent --show-error \
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent" \
+            -H "x-goog-api-key: $GEMINI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d @request.json > response.json
+
+          response=$(jq -er '[.candidates[0].content.parts[].text // empty] | join("\n") | select(length > 0)' response.json)
+
+          delimiter=$(cat /proc/sys/kernel/random/uuid)
+          {
+            echo "response<<$delimiter"
+            printf '%s\n' "$response"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       # ----- UNCOMMENT TO HERE -----
       #------------------------------------------------------------------------
 
